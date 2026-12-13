@@ -51,15 +51,35 @@ export interface DrawingObject extends BaseObject {
 export type SceneObject = PlayerObject | EquipmentObject | DrawingObject;
 
 export type PitchVariant = 'full' | 'half' | 'third';
+export type Sport = 'football' | 'volleyball' | 'basketball';
 export type PitchZones = 'none' | 'three' | 'four' | 'halfspaces' | 'positional';
 export type PitchStyle = 'grass' | 'grass-stripes' | 'white';
 
 export interface PitchOptions {
+  sport: Sport;
   variant: PitchVariant;
   zones: PitchZones;
   style: PitchStyle;
   showLines: boolean;
   showGoals: boolean;
+}
+
+export interface PitchDims {
+  length: number;
+  width: number;
+  playerScale: number;
+  camScale: number;
+}
+
+export function pitchDims(sport: Sport): PitchDims {
+  switch (sport) {
+    case 'volleyball':
+      return { length: 18, width: 9, playerScale: 0.5, camScale: 0.17 };
+    case 'basketball':
+      return { length: 28, width: 15, playerScale: 0.62, camScale: 0.25 };
+    default:
+      return { length: PITCH_LENGTH, width: PITCH_WIDTH, playerScale: 1, camScale: 1 };
+  }
 }
 
 export interface Keyframe {

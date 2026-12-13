@@ -16,6 +16,7 @@ export class Store {
     return {
       objects: [],
       pitch: {
+        sport: 'football',
         variant: 'full',
         zones: 'none',
         style: 'grass-stripes',
@@ -101,6 +102,7 @@ export class Store {
     try {
       const data = JSON.parse(text) as { app?: string; state?: AppState };
       if (data.app !== 'LibreTactics' || !data.state) return false;
+      if (!data.state.pitch.sport) data.state.pitch.sport = 'football';
       this.replaceState(data.state);
       return true;
     } catch {

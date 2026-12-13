@@ -16,6 +16,7 @@ import {
   ToolKind,
   Vec2,
   makeObject,
+  pitchDims,
   uid
 } from './types';
 import {
@@ -101,11 +102,15 @@ export class App {
 
   // ---------------------------------------------------------------- rendering
 
+  camScale(): number {
+    return pitchDims(this.store.get().pitch.sport ?? 'football').camScale;
+  }
+
   resize(): void {
     this.r2d.resize();
     this.r3d.resize();
     this.r2d.fitToPitch(this.store.get());
-    this.r3d.applyCamera(this.store.get().camera);
+    this.r3d.applyCamera(this.store.get().camera, this.camScale());
     this.render();
   }
 
@@ -172,7 +177,7 @@ export class App {
       b3d.classList.add('active');
       b2d.classList.remove('active');
       camWrap.style.display = '';
-      this.r3d.applyCamera(this.store.get().camera);
+      this.r3d.applyCamera(this.store.get().camera, this.camScale());
       this.render();
     };
 
@@ -192,7 +197,7 @@ export class App {
       this.store.update((s) => {
         s.camera = camSel.value;
       });
-      this.r3d.applyCamera(camSel.value);
+      this.r3d.applyCamera(camSel.value, this.camScale());
       this.render();
     };
     camWrap.appendChild(camSel);
@@ -203,6 +208,20 @@ export class App {
 
     // pitch options
     const pitch = this.el('div', 'group', header);
+    const sportSel = this.select(pitch, t('sport'), [
+      ['football', t('football')],
+      ['volleyball', t('volleyball')],
+      ['basketball', t('basketball')]
+    ]);
+    sportSel.value = this.store.get().pitch.sport ?? 'football';
+    sportSel.onchange = () => {
+      this.store.update((s) => {
+        s.pitch.sport = sportSel.value as typeof s.pitch.sport;
+      });
+      this.r2d.fitToPitch(this.store.get());
+      this.r3d.applyCamera(this.store.get().camera, this.camScale());
+      this.render();
+    };
     const variant = this.select(pitch, t('variant'), [
       ['full', t('full')],
       ['half', t('half')],
@@ -1049,7 +1068,7 @@ export class App {
         const camSel = this.els.camSel as HTMLSelectElement;
         camSel.value = this.store.get().camera;
         this.r2d.fitToPitch(this.store.get());
-        this.r3d.applyCamera(this.store.get().camera);
+        this.r3d.applyCamera(this.store.get().camera, this.camScale());
         this.render();
       }
     };

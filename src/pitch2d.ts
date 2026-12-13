@@ -8,7 +8,8 @@ import {
   PITCH_WIDTH,
   PlayerObject,
   SceneObject,
-  Vec2
+  Vec2,
+  pitchDims
 } from './types';
 import { getLang, t } from './i18n';
 
@@ -66,15 +67,18 @@ export class Renderer2D {
     this.view.cy -= dyPx / this.view.scale;
   }
 
+  private dims = pitchDims('football');
+
   fitToPitch(state: AppState, padding = 30): void {
+    this.dims = pitchDims(state.pitch.sport ?? 'football');
     this.view.w = this.canvas.width / (window.devicePixelRatio || 1);
     this.view.h = this.canvas.height / (window.devicePixelRatio || 1);
     const extent =
       state.pitch.variant === 'full'
-        ? { w: PITCH_LENGTH, h: PITCH_WIDTH }
+        ? { w: this.dims.length, h: this.dims.width }
         : state.pitch.variant === 'half'
-          ? { w: PITCH_LENGTH / 2, h: PITCH_WIDTH }
-          : { w: PITCH_LENGTH / 3, h: PITCH_WIDTH };
+          ? { w: this.dims.length / 2, h: this.dims.width }
+          : { w: this.dims.length / 3, h: this.dims.width };
     const sx = (this.view.w - padding * 2) / extent.w;
     const sy = (this.view.h - padding * 2) / extent.h;
     this.view.scale = Math.min(sx, sy);
@@ -95,6 +99,7 @@ export class Renderer2D {
   // ---------------------------------------------------------------- rendering
 
   render(state: AppState, selectedIds: Set<string>, ghost?: Partial<DrawingObject>): void {
+    this.dims = pitchDims(state.pitch.sport ?? 'football');
     const { ctx } = this;
     ctx.save();
     ctx.clearRect(0, 0, this.view.w, this.view.h);
@@ -137,6 +142,131 @@ export class Renderer2D {
   }
 
   private drawPitch(state: AppState): void {
+    if (state.pitch.sport === 'volleyball') return this.drawVolleyball(state);
+    if (state.pitch.sport === 'basketball') return this.drawBasketball(state);
+    this.drawFootball(state);
+  }
+
+  private drawVolleyball(state: AppState): void {
+    const { ctx } = this;
+    const D = this.dims;
+    const len = state.pitch.variant === 'full' ? D.length : state.pitch.variant === 'half' ? D.length / 2 : D.length / 3;
+    const halfW = D.width / 2;
+    const x0 = -len / 2;
+    const white = state.pitch.style === 'white';
+
+    ctx.fillStyle = white ? '#f7f7f7' : '#2f7fa3';
+    ctx.fillRect(x0, -halfW, len, D.width);
+    ctx.strokeStyle = white ? '#1a1a1a' : '#ffffff';
+    ctx.lineWidth = 0.08;
+    ctx.strokeRect(x0, -halfW, len, D.width);
+
+    if (state.pitch.showLines) {
+      ctx.lineWidth = 0.12;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfW);
+      ctx.lineTo(0, halfW);
+      ctx.stroke();
+      ctx.lineWidth = 0.08;
+      for (const ax of [-3, 3]) {
+        if (Math.abs(ax) < len / 2) {
+          ctx.beginPath();
+          ctx.moveTo(ax, -halfW);
+          ctx.lineTo(ax, halfW);
+          ctx.stroke();
+        }
+      }
+    }
+
+    this.drawZones(state, len, halfW);
+
+    if (state.pitch.showGoals) {
+      ctx.strokeStyle = '#555555';
+      ctx.lineWidth = 0.25;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfW);
+      ctx.lineTo(0, halfW);
+      ctx.stroke();
+      ctx.fillStyle = '#444444';
+      for (const py of [-halfW, halfW]) {
+        ctx.beginPath();
+        ctx.arc(0, py, 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private drawBasketball(state: AppState): void {
+    const { ctx } = this;
+    const D = this.dims;
+    const len = state.pitch.variant === 'full' ? D.length : state.pitch.variant === 'half' ? D.length / 2 : D.length / 3;
+    const halfW = D.width / 2;
+    const x0 = -len / 2;
+    const white = state.pitch.style === 'white';
+
+    ctx.fillStyle = white ? '#fbfbfb' : '#b5722f';
+    ctx.fillRect(x0, -halfW, len, D.width);
+    ctx.strokeStyle = white ? '#1a1a1a' : '#ffffff';
+    ctx.lineWidth = 0.08;
+    ctx.strokeRect(x0, -halfW, len, D.width);
+
+    if (state.pitch.showLines) {
+      ctx.beginPath();
+      ctx.moveTo(0, -halfW);
+      ctx.lineTo(0, halfW);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const keyW = 4.9;
+      const keyD = 5.8;
+      const ftR = 1.8;
+      const threeR = 6.75;
+      for (const dir of [-1, 1]) {
+        const bx = (dir * len) / 2;
+        const inward = -dir;
+        ctx.strokeRect(dir > 0 ? bx - keyD : bx, -keyW / 2, keyD, keyW);
+        const ftx = bx + inward * keyD;
+        ctx.beginPath();
+        ctx.arc(ftx, 0, ftR, 0, Math.PI * 2);
+        ctx.stroke();
+        const cx = bx + inward * 1.575;
+        const relx = -dir * 0.675;
+        const sy = Math.sqrt(threeR * threeR - relx * relx);
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(bx, s * sy);
+          ctx.lineTo(cx + relx, s * sy);
+          ctx.stroke();
+        }
+        const a = Math.atan2(sy, Math.abs(relx));
+        ctx.beginPath();
+        if (dir < 0) ctx.arc(cx, 0, threeR, -a, a);
+        else ctx.arc(cx, 0, threeR, Math.PI - a, Math.PI + a);
+        ctx.stroke();
+      }
+    }
+
+    this.drawZones(state, len, halfW);
+
+    if (state.pitch.showGoals) {
+      for (const dir of [-1, 1]) {
+        const bx = (dir * len) / 2;
+        const inward = -dir;
+        ctx.lineWidth = 0.12;
+        ctx.beginPath();
+        ctx.arc(bx + inward * 1.575, 0, 0.23, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(bx + inward * 1.2, -1.8);
+        ctx.lineTo(bx + inward * 1.2, 1.8);
+        ctx.stroke();
+      }
+    }
+  }
+
+  private drawFootball(state: AppState): void {
     const { ctx } = this;
     const len = state.pitch.variant === 'full' ? PITCH_LENGTH : state.pitch.variant === 'half' ? PITCH_LENGTH / 2 : PITCH_LENGTH / 3;
     const x0 = state.pitch.variant === 'full' ? -len / 2 : -len / 2;
@@ -286,7 +416,7 @@ export class Renderer2D {
     ctx.strokeStyle = '#ffd400';
     ctx.lineWidth = 0.12;
     ctx.setLineDash([0.4, 0.3]);
-    const r = 1.6 * o.scale;
+    const r = 1.6 * o.scale * this.dims.playerScale;
     ctx.beginPath();
     ctx.arc(o.pos.x, o.pos.y, r, 0, Math.PI * 2);
     ctx.stroke();
@@ -294,7 +424,8 @@ export class Renderer2D {
   }
 
   private drawPlayer(ctx: CanvasRenderingContext2D, p: PlayerObject): void {
-    const r = 1.1 * p.scale;
+    const k = this.dims.playerScale;
+    const r = 1.1 * p.scale * k;
     // action drawn under the player
     if (p.action) this.drawAction(ctx, p, r);
     // body
@@ -314,19 +445,20 @@ export class Renderer2D {
     ctx.stroke();
     // label
     if (p.label) {
-      ctx.font = `bold ${1.3 * p.scale}px system-ui, sans-serif`;
+      ctx.font = `bold ${1.3 * p.scale * k}px system-ui, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const ty = p.pos.y - r - 0.9 * p.scale;
+      const ty = p.pos.y - r - 0.9 * p.scale * k;
       const w = ctx.measureText(p.label).width;
       ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(p.pos.x - w / 2 - 0.25, ty - 0.75 * p.scale, w + 0.5, 1.5 * p.scale);
+      ctx.fillRect(p.pos.x - w / 2 - 0.25, ty - 0.75 * p.scale * k, w + 0.5, 1.5 * p.scale * k);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(p.label, p.pos.x, ty);
     }
   }
 
   private drawAction(ctx: CanvasRenderingContext2D, p: PlayerObject, r: number): void {
+    const k = this.dims.playerScale;
     const start = 1.4 * r;
     const len = 3.4 * r;
     const dx = Math.cos(p.rotation);
@@ -336,7 +468,7 @@ export class Renderer2D {
     ctx.save();
     ctx.strokeStyle = p.color;
     ctx.fillStyle = p.color;
-    ctx.lineWidth = 0.35 * p.scale;
+    ctx.lineWidth = 0.35 * p.scale * k;
     ctx.lineCap = 'round';
 
     const arrowHead = (ex: number, ey: number, size: number): void => {
@@ -354,25 +486,25 @@ export class Renderer2D {
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx + dx * len, sy + dy * len);
       ctx.stroke();
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale);
+      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale * k);
     } else if (p.action === 'pass') {
-      ctx.setLineDash([0.9 * p.scale, 0.6 * p.scale]);
+      ctx.setLineDash([0.9 * p.scale * k, 0.6 * p.scale * k]);
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx + dx * len, sy + dy * len);
       ctx.stroke();
       ctx.setLineDash([]);
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale);
+      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale * k);
     } else if (p.action === 'shot') {
-      ctx.lineWidth = 0.55 * p.scale;
+      ctx.lineWidth = 0.55 * p.scale * k;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx + dx * len, sy + dy * len);
       ctx.stroke();
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 1.3 * p.scale);
+      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 1.3 * p.scale * k);
     } else if (p.action === 'dribble') {
       const steps = 6;
-      const amp = 0.7 * p.scale;
+      const amp = 0.7 * p.scale * k;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       for (let i = 1; i <= steps; i++) {
@@ -381,13 +513,13 @@ export class Renderer2D {
         ctx.lineTo(sx + dx * len * f - dy * perp, sy + dy * len * f + dx * perp);
       }
       ctx.stroke();
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale);
+      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale * k);
     }
     ctx.restore();
   }
 
   private drawEquipment(ctx: CanvasRenderingContext2D, e: EquipmentObject): void {
-    const s = e.scale;
+    const s = e.scale * this.dims.playerScale;
     ctx.save();
     ctx.translate(e.pos.x, e.pos.y);
     ctx.rotate(e.rotation);
@@ -554,13 +686,14 @@ export class Renderer2D {
 
   private hitObject(o: SceneObject, w: Vec2): boolean {
     const d = (p: Vec2): number => Math.hypot(p.x - w.x, p.y - w.y);
-    if (o.kind === 'player') return d(o.pos) < 1.3 * o.scale + 0.4;
+    const k = this.dims.playerScale;
+    if (o.kind === 'player') return d(o.pos) < 1.3 * o.scale * k + 0.4;
     if (o.kind === 'equipment') {
       const sizes: Record<string, number> = { cone: 1, ball: 0.8, goal: 4.5, mannequin: 1.2, pole: 1, bench: 2.6 };
-      return d(o.pos) < (sizes[o.equipment] ?? 1) * o.scale + 0.5;
+      return d(o.pos) < (sizes[o.equipment] ?? 1) * o.scale * k + 0.5;
     }
     if (o.kind === 'drawing') {
-      if (o.tool === 'text') return d(o.pos) < Math.max(1.5, o.text.length * 0.5);
+      if (o.tool === 'text') return d(o.pos) < Math.max(1.5, o.text.length * 0.5) * Math.max(0.6, k);
       if (o.tool === 'rect' || o.tool === 'ellipse') {
         const [a, b] = o.points;
         if (!a || !b) return false;

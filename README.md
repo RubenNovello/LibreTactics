@@ -10,8 +10,9 @@ or derived from any proprietary software.
 
 ## Features
 
+- **Multi-sport** — football/soccer (105×68 m), **volleyball** (18×9 m with net and attack lines) and **basketball** (28×15 m with keys, three-point arcs and hoops), in both 2D and 3D
 - **2D and 3D editor** — draw on a 2D canvas or a full 3D pitch (Three.js), switch at any time
-- **8 camera angles** — top down, broadcast, behind goal, sideline, goalkeeper (left/right), close-up, corner
+- **8 camera angles** — top down, broadcast, behind goal, sideline, goalkeeper (left/right), close-up, corner (auto-scaled per sport)
 - **Pitch options** — full pitch / half / third, zone layouts (3 zones, 4 zones, half-spaces, positional play), grass styles, print-friendly white pitch, lines and goals on/off
 - **Players** — 4 teams with colors, names, direction and actions (run, dribble, pass, shot) in every direction
 - **Equipment** — cones, balls, goals, mannequins, poles, benches
@@ -58,6 +59,7 @@ npm run preview
 
 ## Roadmap
 
+- [ ] Volleyball/basketball-specific actions and rotations
 - [ ] Tablet/PWA support with touch gestures
 - [ ] More player actions (feints, pressing, coverage)
 - [ ] Freehand drawing smoothing

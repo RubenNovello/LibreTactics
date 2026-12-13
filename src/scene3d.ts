@@ -9,7 +9,8 @@ import {
   PITCH_WIDTH,
   PlayerObject,
   SceneObject,
-  Vec2
+  Vec2,
+  pitchDims
 } from './types';
 
 export interface CameraPreset {
@@ -85,12 +86,12 @@ export class Renderer3D {
     this.camera.updateProjectionMatrix();
   }
 
-  applyCamera(id: string): void {
+  applyCamera(id: string, scale = 1): void {
     const preset = presetById(id);
     const p = preset.pos;
-    this.camera.position.set(p[0], p[1], p[2]);
+    this.camera.position.set(p[0] * scale, p[1] * scale, p[2] * scale);
     const t = preset.target;
-    this.camera.lookAt(t[0], t[1], t[2]);
+    this.camera.lookAt(t[0] * scale, t[1] * scale, t[2] * scale);
     if (preset.fov) {
       this.camera.fov = preset.fov;
       this.camera.updateProjectionMatrix();
@@ -108,6 +109,224 @@ export class Renderer3D {
 
   buildPitch(state: AppState): void {
     this.clearGroup(this.pitchGroup);
+    if (state.pitch.sport === 'volleyball') return this.buildVolleyball(state);
+    if (state.pitch.sport === 'basketball') return this.buildBasketball(state);
+    this.buildFootball(state);
+  }
+
+  private buildZones(state: AppState, len: number, halfW: number, x0: number): void {
+    if (state.pitch.zones === 'none') return;
+    const width = halfW * 2;
+    const zoneMat = new THREE.MeshBasicMaterial({ color: '#ff8899', transparent: true, opacity: 0.85 });
+    const vline = (x: number): void => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, width), zoneMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.03, 0);
+      this.pitchGroup.add(m);
+    };
+    const fracs: number[] =
+      state.pitch.zones === 'three'
+        ? [1 / 3, 2 / 3]
+        : state.pitch.zones === 'four'
+          ? [0.25, 0.5, 0.75]
+          : state.pitch.zones === 'halfspaces'
+            ? [0.28, 0.72]
+            : [1 / 3, 2 / 3];
+    for (const f of fracs) vline(x0 + len * f);
+    if (state.pitch.zones === 'positional') {
+      for (const f of [1 / 3, 2 / 3]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.16), zoneMat);
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(0, 0.03, -halfW + width * f);
+        this.pitchGroup.add(m);
+      }
+    }
+  }
+
+  private circleSegments(cx: number, cz: number, r: number, mat: THREE.Material, a0: number, a1: number, lw = 0.14): void {
+    const segs = 48;
+    for (let i = 0; i < segs; i++) {
+      const t0 = a0 + ((a1 - a0) * i) / segs;
+      const t1 = a0 + ((a1 - a0) * (i + 1)) / segs;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(r * (t1 - t0) + 0.06, lw), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = (t0 + t1) / 2;
+      m.position.set(cx + Math.cos((t0 + t1) / 2) * r, 0.02, cz + Math.sin((t0 + t1) / 2) * r);
+      this.pitchGroup.add(m);
+    }
+  }
+
+  private buildVolleyball(state: AppState): void {
+    const D = pitchDims('volleyball');
+    const white = state.pitch.style === 'white';
+    const len = state.pitch.variant === 'full' ? D.length : state.pitch.variant === 'half' ? D.length / 2 : D.length / 3;
+    const halfW = D.width / 2;
+    const x0 = -len / 2;
+
+    const apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(len + 24, D.width + 24),
+      new THREE.MeshStandardMaterial({ color: white ? '#cccccc' : '#223a5e' })
+    );
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.y = -0.05;
+    apron.receiveShadow = true;
+    this.pitchGroup.add(apron);
+
+    const court = new THREE.Mesh(
+      new THREE.PlaneGeometry(len, D.width),
+      new THREE.MeshStandardMaterial({ color: white ? '#f7f7f7' : '#2f7fa3' })
+    );
+    court.rotation.x = -Math.PI / 2;
+    court.position.set(x0 + len / 2, 0, 0);
+    court.receiveShadow = true;
+    this.pitchGroup.add(court);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: white ? '#222222' : '#ffffff' });
+    const addLine = (x: number, z: number, w: number, h: number): void => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lineMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.02, z);
+      this.pitchGroup.add(m);
+    };
+
+    if (state.pitch.showLines) {
+      addLine(x0 + len / 2, 0, len + 0.16, 0.08);
+      addLine(x0 + len / 2, -halfW, len + 0.16, 0.08);
+      addLine(x0 + len / 2, halfW, len + 0.16, 0.08);
+      addLine(x0, 0, 0.08, D.width);
+      addLine(0, 0, 0.14, D.width);
+      for (const ax of [-3, 3]) {
+        if (Math.abs(ax) < len / 2) addLine(ax, 0, 0.08, D.width);
+      }
+    }
+
+    this.buildZones(state, len, halfW, x0);
+
+    if (state.pitch.showGoals) {
+      const postMat = new THREE.MeshStandardMaterial({ color: '#28323c' });
+      for (const pz of [-halfW, halfW]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.55, 10), postMat);
+        post.position.set(0, 1.275, pz);
+        post.castShadow = true;
+        this.pitchGroup.add(post);
+      }
+      const net = new THREE.Mesh(
+        new THREE.PlaneGeometry(D.width, 1.0),
+        new THREE.MeshBasicMaterial({ color: '#e8e8e8', transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+      );
+      net.rotation.y = Math.PI / 2;
+      net.position.set(0, 1.75, 0);
+      this.pitchGroup.add(net);
+      const tape = new THREE.Mesh(
+        new THREE.BoxGeometry(0.06, 0.1, D.width),
+        new THREE.MeshStandardMaterial({ color: '#ffffff' })
+      );
+      tape.position.set(0, 2.3, 0);
+      this.pitchGroup.add(tape);
+    }
+  }
+
+  private buildBasketball(state: AppState): void {
+    const D = pitchDims('basketball');
+    const white = state.pitch.style === 'white';
+    const len = state.pitch.variant === 'full' ? D.length : state.pitch.variant === 'half' ? D.length / 2 : D.length / 3;
+    const halfW = D.width / 2;
+    const x0 = -len / 2;
+
+    const apron = new THREE.Mesh(
+      new THREE.PlaneGeometry(len + 16, D.width + 16),
+      new THREE.MeshStandardMaterial({ color: white ? '#d5d5d5' : '#333a40' })
+    );
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.y = -0.05;
+    apron.receiveShadow = true;
+    this.pitchGroup.add(apron);
+
+    const court = new THREE.Mesh(
+      new THREE.PlaneGeometry(len, D.width),
+      new THREE.MeshStandardMaterial({ color: white ? '#fbfbfb' : '#c68642' })
+    );
+    court.rotation.x = -Math.PI / 2;
+    court.position.set(x0 + len / 2, 0, 0);
+    court.receiveShadow = true;
+    this.pitchGroup.add(court);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: white ? '#222222' : '#ffffff' });
+    const addLine = (x: number, z: number, w: number, h: number): void => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lineMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.02, z);
+      this.pitchGroup.add(m);
+    };
+
+    if (state.pitch.showLines) {
+      addLine(x0 + len / 2, 0, len + 0.16, 0.08);
+      addLine(x0 + len / 2, -halfW, len + 0.16, 0.08);
+      addLine(x0 + len / 2, halfW, len + 0.16, 0.08);
+      addLine(x0, 0, 0.08, D.width);
+      addLine(0, 0, 0.08, D.width);
+      this.circleSegments(0, 0, 1.8, lineMat, 0, Math.PI * 2, 0.08);
+
+      const keyW = 4.9;
+      const keyD = 5.8;
+      const threeR = 6.75;
+      for (const dir of [-1, 1]) {
+        const bx = (dir * len) / 2;
+        const inward = -dir;
+        for (const s of [-1, 1]) {
+          addLine(bx - (dir * keyD) / 2, (s * keyW) / 2, keyD, 0.08);
+        }
+        addLine(bx + inward * keyD, 0, 0.08, keyW);
+        this.circleSegments(bx + inward * keyD, 0, 1.8, lineMat, 0, Math.PI * 2, 0.08);
+
+        const cx = bx + inward * 1.575;
+        const relx = -dir * 0.675;
+        const sy = Math.sqrt(threeR * threeR - relx * relx);
+        for (const s of [-1, 1]) {
+          const px = cx + relx;
+          addLine((bx + px) / 2, s * sy, Math.abs(bx - px), 0.08);
+        }
+        const a = Math.atan2(sy, Math.abs(relx));
+        if (dir < 0) this.circleSegments(cx, 0, threeR, lineMat, -a, a, 0.08);
+        else this.circleSegments(cx, 0, threeR, lineMat, Math.PI - a, Math.PI + a, 0.08);
+      }
+    }
+
+    this.buildZones(state, len, halfW, x0);
+
+    if (state.pitch.showGoals) {
+      const postMat = new THREE.MeshStandardMaterial({ color: '#3c4650' });
+      const boardMat = new THREE.MeshStandardMaterial({ color: '#f4f4f4', transparent: true, opacity: 0.85 });
+      const rimMat = new THREE.MeshStandardMaterial({ color: '#e0642a' });
+      for (const dir of [-1, 1]) {
+        const bx = (dir * len) / 2;
+        const inward = -dir;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.9, 10), postMat);
+        pole.position.set(bx + dir * 1.2, 1.95, 0);
+        pole.castShadow = true;
+        this.pitchGroup.add(pole);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.08), postMat);
+        arm.position.set(bx + (dir * 1.2) / 2, 3.85, 0);
+        this.pitchGroup.add(arm);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.05, 1.8), boardMat);
+        board.position.set(bx + inward * 1.2, 3.4, 0);
+        board.castShadow = true;
+        this.pitchGroup.add(board);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.025, 8, 24), rimMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(bx + inward * 1.575, 3.05, 0);
+        this.pitchGroup.add(rim);
+        const netCone = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.23, 0.12, 0.4, 12, 1, true),
+          new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.4, side: THREE.DoubleSide })
+        );
+        netCone.position.set(bx + inward * 1.575, 2.85, 0);
+        this.pitchGroup.add(netCone);
+      }
+    }
+  }
+
+  private buildFootball(state: AppState): void {
     const white = state.pitch.style === 'white';
     const len = state.pitch.variant === 'full' ? PITCH_LENGTH : state.pitch.variant === 'half' ? PITCH_LENGTH / 2 : PITCH_LENGTH / 3;
     const halfW = PITCH_WIDTH / 2;
@@ -184,33 +403,7 @@ export class Renderer3D {
       }
     }
 
-    // zones
-    if (state.pitch.zones !== 'none') {
-      const zoneMat = new THREE.MeshBasicMaterial({ color: '#ff8899', transparent: true, opacity: 0.85 });
-      const vline = (x: number): void => {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, PITCH_WIDTH), zoneMat);
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(x, 0.03, 0);
-        this.pitchGroup.add(m);
-      };
-      const fracs: number[] =
-        state.pitch.zones === 'three'
-          ? [1 / 3, 2 / 3]
-          : state.pitch.zones === 'four'
-            ? [0.25, 0.5, 0.75]
-            : state.pitch.zones === 'halfspaces'
-              ? [0.28, 0.72]
-              : [1 / 3, 2 / 3];
-      for (const f of fracs) vline(x0 + len * f);
-      if (state.pitch.zones === 'positional') {
-        for (const f of [1 / 3, 2 / 3]) {
-          const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.16), zoneMat);
-          m.rotation.x = -Math.PI / 2;
-          m.position.set(0, 0.03, -halfW + PITCH_WIDTH * f);
-          this.pitchGroup.add(m);
-        }
-      }
-    }
+    this.buildZones(state, len, halfW, x0);
 
     // goals
     if (state.pitch.showGoals) {
@@ -225,6 +418,7 @@ export class Renderer3D {
   // ---------------------------------------------------------------- objects
 
   syncObjects(state: AppState): void {
+    const D = pitchDims(state.pitch.sport ?? 'football');
     const byId = new Map(this.entries.map((e) => [e.obj.id, e]));
     const seen = new Set<string>();
 
@@ -235,6 +429,7 @@ export class Renderer3D {
         existing.obj = o;
         existing.group.position.set(o.pos.x, 0, -o.pos.y);
         existing.group.rotation.y = -o.rotation;
+        existing.group.scale.setScalar(o.scale * D.playerScale);
         continue;
       }
       if (existing) {
@@ -245,6 +440,7 @@ export class Renderer3D {
       const group = this.buildObjectGroup(o);
       group.position.set(o.pos.x, 0, -o.pos.y);
       group.rotation.y = -o.rotation;
+      group.scale.setScalar(o.scale * D.playerScale);
       this.scene.add(group);
       this.entries.push({ obj: o, group });
     }
