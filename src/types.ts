@@ -52,7 +52,16 @@ export type SceneObject = PlayerObject | EquipmentObject | DrawingObject;
 
 export type PitchVariant = 'full' | 'half' | 'third';
 export type Sport = 'football' | 'volleyball' | 'basketball';
-export type PitchZones = 'none' | 'three' | 'four' | 'halfspaces' | 'positional';
+export type PitchZones =
+  | 'none'
+  | 'three'
+  | 'four'
+  | 'halfspaces'
+  | 'positional'
+  | 'attack'
+  | 'positions'
+  | 'halves'
+  | 'keys';
 export type PitchStyle = 'grass' | 'grass-stripes' | 'white';
 
 export interface PitchOptions {
@@ -79,6 +88,17 @@ export function pitchDims(sport: Sport): PitchDims {
       return { length: 28, width: 15, playerScale: 0.62, camScale: 0.25 };
     default:
       return { length: PITCH_LENGTH, width: PITCH_WIDTH, playerScale: 1, camScale: 1 };
+  }
+}
+
+export function zonesForSport(sport: Sport): PitchZones[] {
+  switch (sport) {
+    case 'volleyball':
+      return ['none', 'attack', 'positions'];
+    case 'basketball':
+      return ['none', 'halves', 'keys'];
+    default:
+      return ['none', 'three', 'four', 'halfspaces', 'positional'];
   }
 }
 

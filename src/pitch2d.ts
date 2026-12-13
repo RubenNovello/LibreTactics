@@ -9,8 +9,10 @@ import {
   PlayerObject,
   SceneObject,
   Vec2,
-  pitchDims
+  pitchDims,
+  zonesForSport
 } from './types';
+import { parseAction } from './actions';
 import { getLang, t } from './i18n';
 
 const GOAL_AREA_W = 40.32; // 18-yard box width
@@ -358,9 +360,11 @@ export class Renderer2D {
   }
 
   private drawZones(state: AppState, len: number, halfW: number): void {
-    if (state.pitch.zones === 'none') return;
+    const zone = state.pitch.zones;
+    if (zone === 'none' || !zonesForSport(state.pitch.sport ?? 'football').includes(zone)) return;
     const ctx = this.ctx;
     const x0 = -len / 2;
+    const w = halfW * 2;
     ctx.save();
     ctx.strokeStyle = state.pitch.style === 'white' ? '#b04040' : '#ff8899';
     ctx.lineWidth = 0.1;
@@ -377,20 +381,96 @@ export class Renderer2D {
     };
     const hLines = (fracs: number[]): void => {
       for (const f of fracs) {
-        const y = -halfW + PITCH_WIDTH * f;
+        const y = -halfW + w * f;
         ctx.beginPath();
         ctx.moveTo(x0, y);
         ctx.lineTo(x0 + len, y);
         ctx.stroke();
       }
     };
+    const vlineAt = (x: number): void => {
+      if (Math.abs(x) > len / 2) return;
+      ctx.beginPath();
+      ctx.moveTo(x, -halfW);
+      ctx.lineTo(x, halfW);
+      ctx.stroke();
+    };
+    const fillStyle = state.pitch.style === 'white' ? 'rgba(176,64,64,0.08)' : 'rgba(255,136,153,0.12)';
 
-    if (state.pitch.zones === 'three') vLines([1 / 3, 2 / 3]);
-    if (state.pitch.zones === 'four') vLines([0.25, 0.5, 0.75]);
-    if (state.pitch.zones === 'halfspaces') vLines([0.28, 0.72]);
-    if (state.pitch.zones === 'positional') {
+    if (zone === 'three') vLines([1 / 3, 2 / 3]);
+    else if (zone === 'four') vLines([0.25, 0.5, 0.75]);
+    else if (zone === 'halfspaces') vLines([0.28, 0.72]);
+    else if (zone === 'positional') {
       vLines([1 / 3, 2 / 3]);
       hLines([1 / 3, 2 / 3]);
+    } else if (zone === 'attack') {
+      const edge = Math.min(3, len / 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = fillStyle;
+      ctx.fillRect(-edge, -halfW, edge * 2, w);
+      ctx.setLineDash([0.8, 0.5]);
+      vlineAt(3);
+      vlineAt(-3);
+    } else if (zone === 'positions') {
+      vlineAt(4.5);
+      vlineAt(-4.5);
+      ctx.beginPath();
+      ctx.moveTo(x0, -1.5);
+      ctx.lineTo(x0 + len, -1.5);
+      ctx.moveTo(x0, 1.5);
+      ctx.lineTo(x0 + len, 1.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = state.pitch.style === 'white' ? '#b04040' : '#ff8899';
+      ctx.font = 'bold 1.7px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const spots: Array<[number, number, string]> = [
+        [-1.5, 3, '4'],
+        [-1.5, 0, '3'],
+        [-1.5, -3, '2'],
+        [-7.5, 3, '5'],
+        [-7.5, 0, '6'],
+        [-7.5, -3, '1'],
+        [1.5, 3, '2'],
+        [1.5, 0, '3'],
+        [1.5, -3, '4'],
+        [7.5, 3, '1'],
+        [7.5, 0, '6'],
+        [7.5, -3, '5']
+      ];
+      for (const [px, py, n] of spots) {
+        if (Math.abs(px) > len / 2) continue;
+        ctx.fillText(n, px, py);
+      }
+    } else if (zone === 'halves') {
+      ctx.setLineDash([]);
+      ctx.fillStyle = fillStyle;
+      ctx.fillRect(x0, -halfW, len / 2, w);
+      ctx.fillStyle = state.pitch.style === 'white' ? 'rgba(64,96,176,0.08)' : 'rgba(136,170,255,0.12)';
+      ctx.fillRect(0, -halfW, len / 2, w);
+      ctx.setLineDash([0.8, 0.5]);
+      ctx.beginPath();
+      ctx.moveTo(0, -halfW);
+      ctx.lineTo(0, halfW);
+      ctx.stroke();
+    } else if (zone === 'keys') {
+      const keyW = 4.9;
+      const keyD = 5.8;
+      ctx.setLineDash([]);
+      for (const dir of [-1, 1]) {
+        const bx = (dir * len) / 2;
+        const inward = -dir;
+        ctx.fillStyle = fillStyle;
+        ctx.fillRect(Math.min(bx, bx + inward * keyD), -keyW / 2, keyD, keyW);
+        ctx.strokeRect(Math.min(bx, bx + inward * keyD), -keyW / 2, keyD, keyW);
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(bx, (s * keyW) / 6);
+          ctx.lineTo(bx + inward * keyD, (s * keyW) / 6);
+          ctx.stroke();
+        }
+      }
     }
     ctx.restore();
   }
@@ -459,61 +539,171 @@ export class Renderer2D {
 
   private drawAction(ctx: CanvasRenderingContext2D, p: PlayerObject, r: number): void {
     const k = this.dims.playerScale;
+    const act = parseAction(p.action, p.rotation);
+    if (!act) return;
+    const s = p.scale * k;
     const start = 1.4 * r;
-    const len = 3.4 * r;
-    const dx = Math.cos(p.rotation);
-    const dy = Math.sin(p.rotation);
+    const len = 3.4 * r * act.len;
+    const dx = Math.cos(act.angle);
+    const dy = Math.sin(act.angle);
     const sx = p.pos.x + dx * start;
     const sy = p.pos.y + dy * start;
+    const ex = sx + dx * len;
+    const ey = sy + dy * len;
     ctx.save();
     ctx.strokeStyle = p.color;
     ctx.fillStyle = p.color;
-    ctx.lineWidth = 0.35 * p.scale * k;
+    ctx.lineWidth = 0.35 * s;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-    const arrowHead = (ex: number, ey: number, size: number): void => {
-      const a = Math.atan2(dy, dx);
+    const arrowHead = (ax: number, ay: number, size: number, angle = act.angle): void => {
       ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - size * Math.cos(a - Math.PI / 6), ey - size * Math.sin(a - Math.PI / 6));
-      ctx.lineTo(ex - size * Math.cos(a + Math.PI / 6), ey - size * Math.sin(a + Math.PI / 6));
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ax - size * Math.cos(angle - Math.PI / 6), ay - size * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(ax - size * Math.cos(angle + Math.PI / 6), ay - size * Math.sin(angle + Math.PI / 6));
       ctx.closePath();
       ctx.fill();
     };
-
-    if (p.action === 'run') {
+    const path = (pts: Array<[number, number]>): void => {
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + dx * len, sy + dy * len);
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
       ctx.stroke();
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale * k);
-    } else if (p.action === 'pass') {
-      ctx.setLineDash([0.9 * p.scale * k, 0.6 * p.scale * k]);
+    };
+    const chevron = (f: number, size: number): void => {
+      const tx = sx + dx * len * f;
+      const ty = sy + dy * len * f;
+      const bx = tx - dx * size;
+      const by = ty - dy * size;
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + dx * len, sy + dy * len);
+      ctx.moveTo(bx - dy * size * 0.7, by + dx * size * 0.7);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(bx + dy * size * 0.7, by - dx * size * 0.7);
       ctx.stroke();
-      ctx.setLineDash([]);
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale * k);
-    } else if (p.action === 'shot') {
-      ctx.lineWidth = 0.55 * p.scale * k;
+    };
+    const bar = (f: number, size: number): void => {
+      const bx = sx + dx * len * f;
+      const by = sy + dy * len * f;
       ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.lineTo(sx + dx * len, sy + dy * len);
+      ctx.moveTo(bx - dy * size, by + dx * size);
+      ctx.lineTo(bx + dy * size, by - dx * size);
       ctx.stroke();
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 1.3 * p.scale * k);
-    } else if (p.action === 'dribble') {
-      const steps = 6;
-      const amp = 0.7 * p.scale * k;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      for (let i = 1; i <= steps; i++) {
-        const f = i / steps;
-        const perp = i % 2 === 0 ? amp : -amp;
-        ctx.lineTo(sx + dx * len * f - dy * perp, sy + dy * len * f + dx * perp);
+    };
+    const quad = (cx: number, cy: number): Array<[number, number]> => {
+      const pts: Array<[number, number]> = [];
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24;
+        const u = 1 - t;
+        pts.push([u * u * sx + 2 * u * t * cx + t * t * ex, u * u * sy + 2 * u * t * cy + t * t * ey]);
       }
-      ctx.stroke();
-      arrowHead(sx + dx * (len + 0.5), sy + dy * (len + 0.5), 0.9 * p.scale * k);
+      return pts;
+    };
+
+    switch (act.type) {
+      case 'run':
+        path([
+          [sx, sy],
+          [ex, ey]
+        ]);
+        arrowHead(ex, ey, 0.9 * s);
+        break;
+      case 'sprint':
+        ctx.lineWidth = 0.5 * s;
+        path([
+          [sx, sy],
+          [ex, ey]
+        ]);
+        chevron(0.55, 0.8 * s);
+        chevron(0.8, 0.8 * s);
+        arrowHead(ex, ey, 1.0 * s);
+        break;
+      case 'dribble': {
+        const pts: Array<[number, number]> = [];
+        const steps = 6;
+        const amp = 0.7 * s;
+        for (let i = 0; i <= steps; i++) {
+          const f = i / steps;
+          const perp = i === 0 || i === steps ? 0 : i % 2 === 0 ? amp : -amp;
+          pts.push([sx + dx * len * f - dy * perp, sy + dy * len * f + dx * perp]);
+        }
+        path(pts);
+        arrowHead(ex, ey, 0.9 * s);
+        break;
+      }
+      case 'pass':
+        ctx.setLineDash([0.9 * s, 0.6 * s]);
+        path([
+          [sx, sy],
+          [ex, ey]
+        ]);
+        ctx.setLineDash([]);
+        arrowHead(ex, ey, 0.9 * s);
+        break;
+      case 'lob': {
+        const cx = (sx + ex) / 2 - dy * len * 0.45;
+        const cy = (sy + ey) / 2 + dx * len * 0.45;
+        ctx.setLineDash([0.9 * s, 0.6 * s]);
+        path(quad(cx, cy));
+        ctx.setLineDash([]);
+        arrowHead(ex, ey, 0.9 * s, Math.atan2(ey - cy, ex - cx));
+        break;
+      }
+      case 'shot':
+        ctx.lineWidth = 0.6 * s;
+        path([
+          [sx, sy],
+          [ex, ey]
+        ]);
+        arrowHead(ex, ey, 1.3 * s);
+        break;
+      case 'cross': {
+        const cx = (sx + ex) / 2 + dy * len * 0.55;
+        const cy = (sy + ey) / 2 - dx * len * 0.55;
+        path(quad(cx, cy));
+        arrowHead(ex, ey, 1.0 * s, Math.atan2(ey - cy, ex - cx));
+        break;
+      }
+      case 'cut': {
+        const mx = sx + dx * len * 0.55;
+        const my = sy + dy * len * 0.55;
+        const pdx = -dy;
+        const pdy = dx;
+        path([
+          [sx, sy],
+          [mx, my],
+          [mx + pdx * len * 0.45, my + pdy * len * 0.45]
+        ]);
+        arrowHead(mx + pdx * len * 0.45, my + pdy * len * 0.45, 0.9 * s, act.angle + Math.PI / 2);
+        break;
+      }
+      case 'support':
+        ctx.lineWidth = 0.5 * s;
+        path([
+          [sx, sy],
+          [sx + dx * len * 0.6, sy + dy * len * 0.6]
+        ]);
+        arrowHead(sx + dx * len * 0.6, sy + dy * len * 0.6, 1.0 * s);
+        break;
+      case 'pressing':
+        chevron(0.45, 0.9 * s);
+        chevron(0.8, 0.9 * s);
+        break;
+      case 'cover':
+        path([
+          [sx, sy],
+          [ex, ey]
+        ]);
+        bar(1, 0.8 * s);
+        break;
+      case 'block':
+        path([
+          [sx, sy],
+          [ex, ey]
+        ]);
+        bar(0.85, 0.8 * s);
+        arrowHead(ex, ey, 0.9 * s);
+        break;
     }
     ctx.restore();
   }

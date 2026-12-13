@@ -9,8 +9,79 @@ export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
-export async function exportJpeg(canvas: HTMLCanvasElement, name: string): Promise<void> {
-  const blob = await canvasToBlob(canvas);
+// --------------------------------------------------------------------- logo
+
+const LOGO_KEY = 'libretactics:logo';
+
+export function getLogo(): string | null {
+  try {
+    return localStorage.getItem(LOGO_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLogo(dataUrl: string | null): void {
+  try {
+    if (dataUrl) localStorage.setItem(LOGO_KEY, dataUrl);
+    else localStorage.removeItem(LOGO_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+async function logoImage(): Promise<HTMLImageElement | HTMLCanvasElement | null> {
+  const src = getLogo();
+  if (!src) return null;
+  if (src.startsWith('data:image/svg')) {
+    const img = await loadImage(src);
+    if (!img) return null;
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth || 256;
+    c.height = img.naturalHeight || 256;
+    c.getContext('2d')?.drawImage(img, 0, 0);
+    return c;
+  }
+  return loadImage(src);
+}
+
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function drawLogo(target: HTMLCanvasElement, img: HTMLImageElement | HTMLCanvasElement): void {
+  const ctx = target.getContext('2d');
+  if (!ctx) return;
+  const iw = 'naturalWidth' in img ? img.naturalWidth : img.width;
+  const ih = 'naturalHeight' in img ? img.naturalHeight : img.height;
+  if (!iw || !ih) return;
+  const h = target.height * 0.09;
+  const w = (iw / ih) * h;
+  const margin = target.width * 0.02;
+  ctx.drawImage(img, target.width - w - margin, target.height - h - margin, w, h);
+}
+
+export async function withLogo(canvas: HTMLCanvasElement): Promise<HTMLCanvasElement> {
+  const img = await logoImage();
+  if (!img) return canvas;
+  const out = document.createElement('canvas');
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return canvas;
+  ctx.drawImage(canvas, 0, 0);
+  drawLogo(out, img);
+  return out;
+}
+
+export async function exportJpeg(canvas: HTMLCanvasElement, name: string, useLogo = false): Promise<void> {
+  const target = useLogo ? await withLogo(canvas) : canvas;
+  const blob = await canvasToBlob(target);
   downloadBlob(blob, `${name || 'libretactics'}-${stamp()}.jpg`);
 }
 
@@ -25,7 +96,8 @@ export interface DrillNotes {
 export async function exportPdf(
   canvas: HTMLCanvasElement,
   notes: DrillNotes,
-  meta: { coach: string; team: string; date: string }
+  meta: { coach: string; team: string; date: string },
+  useLogo = false
 ): Promise<void> {
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const w = pdf.internal.pageSize.getWidth();
@@ -39,6 +111,20 @@ export async function exportPdf(
   pdf.text('LibreTactics', 10, 11.5);
   pdf.setFontSize(10);
   pdf.text(`${meta.team} \u00b7 ${meta.coach} \u00b7 ${meta.date}`, w - 10, 11.5, { align: 'right' });
+
+  if (useLogo) {
+    const img = await logoImage();
+    if (img) {
+      const iw = 'naturalWidth' in img ? img.naturalWidth : img.width;
+      const ih = 'naturalHeight' in img ? img.naturalHeight : img.height;
+      if (iw && ih) {
+        const lw = 24;
+        const lh = Math.min(11, (ih / iw) * lw);
+        const fmt = img instanceof HTMLCanvasElement || (getLogo() ?? '').includes('image/png') ? 'PNG' : 'JPEG';
+        pdf.addImage(img, fmt, w - lw - 8, 3.5, lw, lh);
+      }
+    }
+  }
 
   pdf.setTextColor(0, 0, 0);
   pdf.setFontSize(14);

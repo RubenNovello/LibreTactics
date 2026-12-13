@@ -129,15 +129,41 @@ export class Playback {
 
 // ------------------------------------------------------------- video export
 
+function loadOverlayImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 export async function exportWebM(
   canvas: HTMLCanvasElement,
   state: AppState,
   render: (s: AppState) => void,
   speed: number,
   loop: boolean,
-  loops = 2
+  loops = 2,
+  logo?: string | null
 ): Promise<void> {
-  const stream = canvas.captureStream(30);
+  const out = document.createElement('canvas');
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const octx = out.getContext('2d');
+  const logoImg = logo && octx ? await loadOverlayImage(logo) : null;
+  const renderFrame = (s: AppState): void => {
+    render(s);
+    if (!octx) return;
+    octx.drawImage(canvas, 0, 0, out.width, out.height);
+    if (logoImg && logoImg.naturalWidth && logoImg.naturalHeight) {
+      const h = out.height * 0.09;
+      const w = (logoImg.naturalWidth / logoImg.naturalHeight) * h;
+      const margin = out.width * 0.02;
+      octx.drawImage(logoImg, out.width - w - margin, out.height - h - margin, w, h);
+    }
+  };
+  const stream = out.captureStream(30);
   const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
     ? 'video/webm;codecs=vp9'
     : 'video/webm';
@@ -164,10 +190,10 @@ export async function exportWebM(
           const tick = (now: number): void => {
             const t = (now - start) / duration;
             if (t >= 1) {
-              render(applyKeyframe(state, next));
+              renderFrame(applyKeyframe(state, next));
               resolve();
             } else {
-              render(interpolate(state, seg, next, t));
+              renderFrame(interpolate(state, seg, next, t));
               requestAnimationFrame(tick);
             }
           };

@@ -9,32 +9,91 @@ import {
   PITCH_WIDTH,
   PlayerObject,
   SceneObject,
+  Sport,
   Vec2,
-  pitchDims
+  pitchDims,
+  zonesForSport
 } from './types';
+import { parseAction } from './actions';
+import { t } from './i18n';
 
 export interface CameraPreset {
   id: string;
-  labelKey: string;
+  label: string;
   pos: [number, number, number]; // x, height, z
   target: [number, number, number];
   fov?: number;
 }
 
-// In the 3D scene the pitch lies on the XZ plane: world (x, y) -> (x, 0, -y).
-export const CAMERA_PRESETS: CameraPreset[] = [
-  { id: 'top', labelKey: 'camTop', pos: [0, 88, 0.01], target: [0, 0, 0], fov: 45 },
-  { id: 'broadcast', labelKey: 'camBroadcast', pos: [0, 46, 74], target: [0, 0, 0], fov: 50 },
-  { id: 'behind-goal', labelKey: 'camBehindGoal', pos: [0, 12, 66], target: [0, 2, -10], fov: 55 },
-  { id: 'sideline', labelKey: 'camSideline', pos: [0, 18, 52], target: [0, 1, 0], fov: 55 },
-  { id: 'gk-left', labelKey: 'camGkLeft', pos: [-38, 14, 30], target: [-30, 1, 0], fov: 55 },
-  { id: 'gk-right', labelKey: 'camGkRight', pos: [38, 14, 30], target: [30, 1, 0], fov: 55 },
-  { id: 'closeup', labelKey: 'camCloseup', pos: [10, 9, 22], target: [0, 1, 0], fov: 60 },
-  { id: 'corner', labelKey: 'camCorner', pos: [-48, 22, -38], target: [10, 1, 10], fov: 55 }
-];
+export interface CameraGroups {
+  general: CameraPreset[];
+  close: CameraPreset[];
+  gk: CameraPreset[];
+}
 
-export function presetById(id: string): CameraPreset {
-  return CAMERA_PRESETS.find((p) => p.id === id) ?? CAMERA_PRESETS[1];
+// In the 3D scene the pitch lies on the XZ plane: world (x, y) -> (x, 0, -y).
+// 51 camera angles per sport: 37 general (top + 36 orbit), 8 close-ups, 6 goal-area.
+export function cameraGroups(sport: Sport): CameraGroups {
+  const D = pitchDims(sport);
+  const L = D.length;
+  const W = D.width;
+  const R = L * 0.95;
+  const V = Math.max(L * 0.08, 3);
+  const elevs: Array<['low' | 'mid' | 'high', number]> = [
+    ['low', 0.32],
+    ['mid', 0.6],
+    ['high', 1.05]
+  ];
+  const general: CameraPreset[] = [
+    { id: 'top', label: t('camTop'), pos: [0, R * 1.35, 0.01], target: [0, 0, 0], fov: 45 }
+  ];
+  for (let az = 0; az < 12; az++) {
+    for (const [elName, el] of elevs) {
+      const a = (az / 12) * Math.PI * 2;
+      general.push({
+        id: `orbit-${az}-${elName}`,
+        label: `${t('camOrbit')} ${az * 30}\u00b0 \u00b7 ${t(elName === 'low' ? 'camLow' : elName === 'mid' ? 'camMid' : 'camHigh')}`,
+        pos: [Math.sin(a) * R * Math.cos(el), R * Math.sin(el), Math.cos(a) * R * Math.cos(el)],
+        target: [0, 0, 0],
+        fov: 50
+      });
+    }
+  }
+  const close: CameraPreset[] = [
+    { id: 'close-0', label: `${t('camCloseup')} 1`, pos: [0, V, L * 0.2], target: [0, 0.5, 0], fov: 55 },
+    { id: 'close-1', label: `${t('camCloseup')} 2`, pos: [L * 0.25, V * 0.85, L * 0.16], target: [L * 0.12, 0.5, 0], fov: 55 },
+    { id: 'close-2', label: `${t('camCloseup')} 3`, pos: [-L * 0.25, V * 0.85, -L * 0.16], target: [-L * 0.12, 0.5, 0], fov: 55 },
+    { id: 'close-3', label: `${t('camCloseup')} 4`, pos: [L * 0.32, V, L * 0.22], target: [L * 0.4, 0.5, W * 0.05], fov: 55 },
+    { id: 'close-4', label: `${t('camCloseup')} 5`, pos: [-L * 0.32, V, -L * 0.22], target: [-L * 0.4, 0.5, -W * 0.05], fov: 55 },
+    { id: 'close-5', label: `${t('camCloseup')} 6`, pos: [L * 0.38, V * 0.6, L * 0.1], target: [L * 0.46, 0.5, 0], fov: 60 },
+    { id: 'close-6', label: `${t('camCloseup')} 7`, pos: [-L * 0.38, V * 0.6, -L * 0.1], target: [-L * 0.46, 0.5, 0], fov: 60 },
+    { id: 'close-7', label: `${t('camCloseup')} 8`, pos: [L * 0.1, V * 1.5, L * 0.3], target: [0, 0.5, 0], fov: 55 }
+  ];
+  const gk: CameraPreset[] = [];
+  const ax = sport === 'volleyball' ? 0 : L / 2;
+  for (const e of [1, -1]) {
+    for (let i = 0; i < 3; i++) {
+      const idx = e === 1 ? i : i + 3;
+      const shapes: Array<Pick<CameraPreset, 'pos' | 'target' | 'fov'>> = [
+        { pos: [ax + e * L * 0.07, V * 0.5, 0], target: [ax - e * L * 0.09, 0.5, 0], fov: 55 },
+        { pos: [ax + e * L * 0.06, V * 0.35, W * 0.3], target: [ax - e * L * 0.05, 0.8, -W * 0.05], fov: 55 },
+        { pos: [ax + e * L * 0.09, V, W * 0.15], target: [ax - e * L * 0.05, 0.5, 0], fov: 55 }
+      ];
+      gk.push({ id: `gk-${idx}`, label: `${t('camGkLabel')} ${idx + 1}`, ...shapes[i] });
+    }
+  }
+  return { general, close, gk };
+}
+
+export function allCameras(sport: Sport): CameraPreset[] {
+  const g = cameraGroups(sport);
+  return [...g.general, ...g.close, ...g.gk];
+}
+
+export function presetById(id: string, sport: Sport = 'football'): CameraPreset {
+  const list = allCameras(sport);
+  const wanted = id === 'broadcast' ? 'orbit-0-high' : id;
+  return list.find((p) => p.id === wanted) ?? list[0];
 }
 
 interface Entry {
@@ -86,12 +145,12 @@ export class Renderer3D {
     this.camera.updateProjectionMatrix();
   }
 
-  applyCamera(id: string, scale = 1): void {
-    const preset = presetById(id);
+  applyCamera(id: string, sport: Sport = 'football'): void {
+    const preset = presetById(id, sport);
     const p = preset.pos;
-    this.camera.position.set(p[0] * scale, p[1] * scale, p[2] * scale);
-    const t = preset.target;
-    this.camera.lookAt(t[0] * scale, t[1] * scale, t[2] * scale);
+    this.camera.position.set(p[0], p[1], p[2]);
+    const tg = preset.target;
+    this.camera.lookAt(tg[0], tg[1], tg[2]);
     if (preset.fov) {
       this.camera.fov = preset.fov;
       this.camera.updateProjectionMatrix();
@@ -115,30 +174,86 @@ export class Renderer3D {
   }
 
   private buildZones(state: AppState, len: number, halfW: number, x0: number): void {
-    if (state.pitch.zones === 'none') return;
+    const zone = state.pitch.zones;
+    if (zone === 'none' || !zonesForSport(state.pitch.sport ?? 'football').includes(zone)) return;
     const width = halfW * 2;
     const zoneMat = new THREE.MeshBasicMaterial({ color: '#ff8899', transparent: true, opacity: 0.85 });
     const vline = (x: number): void => {
+      if (Math.abs(x) > len / 2) return;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.16, width), zoneMat);
       m.rotation.x = -Math.PI / 2;
       m.position.set(x, 0.03, 0);
       this.pitchGroup.add(m);
     };
-    const fracs: number[] =
-      state.pitch.zones === 'three'
-        ? [1 / 3, 2 / 3]
-        : state.pitch.zones === 'four'
-          ? [0.25, 0.5, 0.75]
-          : state.pitch.zones === 'halfspaces'
-            ? [0.28, 0.72]
-            : [1 / 3, 2 / 3];
-    for (const f of fracs) vline(x0 + len * f);
-    if (state.pitch.zones === 'positional') {
-      for (const f of [1 / 3, 2 / 3]) {
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.16), zoneMat);
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(0, 0.03, -halfW + width * f);
-        this.pitchGroup.add(m);
+    const hline = (z: number, from: number, to: number): void => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(Math.abs(to - from), 0.16), zoneMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set((from + to) / 2, 0.03, z);
+      this.pitchGroup.add(m);
+    };
+    const fill = (x: number, z: number, w: number, d: number, color: string, opacity = 0.12): void => {
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity })
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(x, 0.02, z);
+      this.pitchGroup.add(m);
+    };
+
+    if (zone === 'three') {
+      vline(x0 + len / 3);
+      vline(x0 + (2 * len) / 3);
+    } else if (zone === 'four') {
+      for (const f of [0.25, 0.5, 0.75]) vline(x0 + len * f);
+    } else if (zone === 'halfspaces') {
+      for (const f of [0.28, 0.72]) vline(x0 + len * f);
+    } else if (zone === 'positional') {
+      for (const f of [1 / 3, 2 / 3]) vline(x0 + len * f);
+      for (const f of [1 / 3, 2 / 3]) hline(-halfW + width * f, x0, x0 + len);
+    } else if (zone === 'attack') {
+      const edge = Math.min(3, len / 2);
+      fill(0, 0, edge * 2, width, '#ff8899', 0.12);
+      vline(3);
+      vline(-3);
+    } else if (zone === 'positions') {
+      vline(4.5);
+      vline(-4.5);
+      hline(-1.5, x0, x0 + len);
+      hline(1.5, x0, x0 + len);
+      const spots: Array<[number, number, string]> = [
+        [-1.5, -3, '4'],
+        [-1.5, 0, '3'],
+        [-1.5, 3, '2'],
+        [-7.5, -3, '5'],
+        [-7.5, 0, '6'],
+        [-7.5, 3, '1'],
+        [1.5, -3, '2'],
+        [1.5, 0, '3'],
+        [1.5, 3, '4'],
+        [7.5, -3, '1'],
+        [7.5, 0, '6'],
+        [7.5, 3, '5']
+      ];
+      for (const [px, pz, n] of spots) {
+        if (Math.abs(px) > len / 2) continue;
+        const sp = makeLabelSprite(n, 1, '#ff8899', 0.9);
+        sp.position.set(px, 0.6, pz);
+        this.pitchGroup.add(sp);
+      }
+    } else if (zone === 'halves') {
+      fill(x0 + len / 4, 0, len / 2, width, '#ff8899', 0.1);
+      fill(x0 + (3 * len) / 4, 0, len / 2, width, '#88aaff', 0.1);
+    } else if (zone === 'keys') {
+      const keyW = 4.9;
+      const keyD = 5.8;
+      for (const dir of [-1, 1]) {
+        const bx = (dir * len) / 2;
+        const inward = -dir;
+        fill(bx + (inward * keyD) / 2, 0, keyD, keyW, '#ff8899', 0.12);
+        for (const s of [-1, 1]) {
+          hline((s * keyW) / 6, Math.min(bx, bx + inward * keyD), Math.max(bx, bx + inward * keyD));
+        }
       }
     }
   }
@@ -478,6 +593,10 @@ export class Renderer3D {
       notch.position.set(0, 0.25, -0.8);
       notch.rotation.x = Math.PI / 2;
       g.add(notch);
+      if (o.action) {
+        const arrow = makeActionArrow(o);
+        if (arrow) g.add(arrow);
+      }
       if (o.label) g.add(makeLabelSprite(o.label, o.scale));
       g.scale.setScalar(o.scale);
     } else if (o.kind === 'equipment') {
@@ -666,6 +785,126 @@ export class Renderer3D {
 }
 
 // ------------------------------------------------------------------- helpers
+
+function makeActionArrow(o: PlayerObject): THREE.Group | undefined {
+  const act = parseAction(o.action, o.rotation);
+  if (!act) return undefined;
+  const a = act.angle + o.rotation;
+  const dir = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
+  const perp = new THREE.Vector3(dir.z, 0, -dir.x);
+  const mat = new THREE.MeshBasicMaterial({ color: o.color });
+  const g = new THREE.Group();
+  const start = 0.75;
+  const len = 1.9 * act.len;
+  const P = (f: number, off = 0): THREE.Vector3 => dir.clone().multiplyScalar(start + len * f).addScaledVector(perp, off);
+  const tube = (pts: THREE.Vector3[], radius = 0.08): void => {
+    if (pts.length < 2) return;
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(8, pts.length * 4), radius, 6), mat);
+    mesh.position.y = 0.06;
+    g.add(mesh);
+  };
+  const head = (at: THREE.Vector3, d: THREE.Vector3, size = 0.28): void => {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(size, size * 2.6, 12), mat);
+    cone.position.set(at.x, 0.06, at.z);
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    g.add(cone);
+  };
+  const chevron = (f: number, size = 0.26): void => {
+    const tip = dir.clone().multiplyScalar(start + len * f);
+    const back = tip.clone().addScaledVector(dir, -size);
+    tube([back.clone().addScaledVector(perp, size * 0.7), tip.clone(), back.clone().addScaledVector(perp, -size * 0.7)]);
+  };
+  const bar = (f: number, size = 0.3): void => {
+    const c = dir.clone().multiplyScalar(start + len * f);
+    tube([c.clone().addScaledVector(perp, size), c.clone().addScaledVector(perp, -size)]);
+  };
+  const quadPts = (off: number): THREE.Vector3[] => {
+    const p0 = dir.clone().multiplyScalar(start);
+    const p1 = dir.clone().multiplyScalar(start + len);
+    const c = dir.clone().multiplyScalar(start + len / 2).addScaledVector(perp, off);
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      const u = 1 - t;
+      pts.push(
+        p0.clone().multiplyScalar(u * u).add(c.clone().multiplyScalar(2 * u * t)).add(p1.clone().multiplyScalar(t * t))
+      );
+    }
+    return pts;
+  };
+
+  switch (act.type) {
+    case 'run':
+      tube([P(0), P(1)]);
+      head(P(1), dir);
+      break;
+    case 'sprint':
+      tube([P(0), P(1)], 0.12);
+      chevron(0.55);
+      chevron(0.8);
+      head(P(1), dir, 0.32);
+      break;
+    case 'dribble': {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i <= 6; i++) {
+        const f = i / 6;
+        const off = i === 0 || i === 6 ? 0 : i % 2 === 0 ? 0.3 : -0.3;
+        pts.push(P(f, off));
+      }
+      tube(pts);
+      head(P(1), dir);
+      break;
+    }
+    case 'pass': {
+      for (let i = 0; i < 5; i++) tube([P(i / 5 + 0.02), P((i + 0.55) / 5)]);
+      head(P(1), dir);
+      break;
+    }
+    case 'lob': {
+      const off = len * 0.45;
+      tube(quadPts(off), 0.07);
+      const c = dir.clone().multiplyScalar(start + len / 2).addScaledVector(perp, off);
+      head(P(1), P(1).sub(c));
+      break;
+    }
+    case 'shot':
+      tube([P(0), P(1)], 0.15);
+      head(P(1), dir, 0.4);
+      break;
+    case 'cross': {
+      const off = -len * 0.55;
+      tube(quadPts(off), 0.08);
+      const c = dir.clone().multiplyScalar(start + len / 2).addScaledVector(perp, off);
+      head(P(1), P(1).sub(c), 0.32);
+      break;
+    }
+    case 'cut': {
+      const end = P(0.55).addScaledVector(perp, len * 0.45);
+      tube([P(0), P(0.55), end]);
+      head(end, perp);
+      break;
+    }
+    case 'support':
+      tube([P(0), P(0.6)], 0.12);
+      head(P(0.6), dir, 0.32);
+      break;
+    case 'pressing':
+      chevron(0.45, 0.3);
+      chevron(0.8, 0.3);
+      break;
+    case 'cover':
+      tube([P(0), P(1)]);
+      bar(1);
+      break;
+    case 'block':
+      tube([P(0), P(1)]);
+      bar(0.85);
+      head(P(1), dir);
+      break;
+  }
+  return g;
+}
 
 function makeGoalMesh(atX: number, dir: number): THREE.Group {
   const g = new THREE.Group();

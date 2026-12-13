@@ -163,6 +163,7 @@ button { font-family: inherit; }
 
 .btn-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .muted { color: var(--muted); }
+.logo-preview { display: block; max-height: 90px; max-width: 220px; margin: 10px 0; border-radius: 6px; background: rgba(255,255,255,0.06); padding: 6px; }
 
 /* ------------------------------------------------------------ animation */
 

@@ -1,22 +1,24 @@
 import * as THREE from 'three';
 import { Store } from './store';
 import { Renderer2D } from './pitch2d';
-import { CAMERA_PRESETS, Renderer3D } from './scene3d';
+import { allCameras, cameraGroups, Renderer3D } from './scene3d';
 import { getLang, setLang, t, Lang } from './i18n';
-import { ACTIONS } from './actions';
+import { ACTION_DIR_COUNT, ACTION_LENS, ACTION_TYPES, makeActionId, parseAction } from './actions';
 import {
   AppState,
   DEFAULT_TEAM_COLORS,
   DrawingObject,
   EquipmentKind,
   Keyframe,
+  PitchZones,
   PlayerObject,
   SceneObject,
+  Sport,
   TeamId,
   ToolKind,
   Vec2,
   makeObject,
-  pitchDims,
+  zonesForSport,
   uid
 } from './types';
 import {
@@ -28,9 +30,11 @@ import {
   exportJpeg,
   exportPdf,
   exportSessionPdf,
+  getLogo,
   listLibrary,
   saveDrillFile,
-  saveToLibrary
+  saveToLibrary,
+  setLogo
 } from './exporters';
 import { Playback, applyKeyframe, captureKeyframe, exportWebM } from './animation';
 
@@ -69,6 +73,7 @@ export class App {
   playback: Playback | null = null;
   playingFrameRender = false;
   notes: DrillNotes = { name: '', objective: '', description: '', coachingPoints: '', progression: '' };
+  private camTab: 'general' | 'close' | 'gk' = 'general';
   private els: Record<string, HTMLElement> = {};
 
   constructor(
@@ -102,15 +107,44 @@ export class App {
 
   // ---------------------------------------------------------------- rendering
 
-  camScale(): number {
-    return pitchDims(this.store.get().pitch.sport ?? 'football').camScale;
+  sport(): Sport {
+    return this.store.get().pitch.sport ?? 'football';
+  }
+
+  applyCam(): void {
+    this.r3d.applyCamera(this.store.get().camera, this.sport());
+  }
+
+  private fillCameraOptions(): void {
+    const camSel = this.els.camSel as HTMLSelectElement | undefined;
+    if (!camSel) return;
+    const sport = this.sport();
+    const groups = cameraGroups(sport);
+    const list = this.camTab === 'close' ? groups.close : this.camTab === 'gk' ? groups.gk : groups.general;
+    camSel.innerHTML = '';
+    for (const p of list) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      camSel.appendChild(opt);
+    }
+    const cur = this.store.get().camera;
+    if (allCameras(sport).some((p) => p.id === cur)) {
+      camSel.value = cur;
+    } else {
+      this.store.update((s) => {
+        s.camera = list[0].id;
+      }, { silent: true });
+      camSel.value = list[0].id;
+      this.applyCam();
+    }
   }
 
   resize(): void {
     this.r2d.resize();
     this.r3d.resize();
     this.r2d.fitToPitch(this.store.get());
-    this.r3d.applyCamera(this.store.get().camera, this.camScale());
+    this.applyCam();
     this.render();
   }
 
@@ -177,34 +211,44 @@ export class App {
       b3d.classList.add('active');
       b2d.classList.remove('active');
       camWrap.style.display = '';
-      this.r3d.applyCamera(this.store.get().camera, this.camScale());
+      this.applyCam();
       this.render();
     };
 
-    // camera presets (3D)
+    // camera presets (3D): 51 angles in three tabs
     const camWrap = this.el('div', 'group', header);
     camWrap.style.display = this.mode === '3d' ? '' : 'none';
+    const camTabs = this.el('div', 'seg', camWrap);
+    const tabBtns: Record<string, HTMLButtonElement> = {};
+    for (const [id, label] of [
+      ['general', t('camTabGeneral')],
+      ['close', t('camTabClose')],
+      ['gk', t('camTabGk')]
+    ] as const) {
+      const tb = this.el('button', 'segbtn' + (this.camTab === id ? ' active' : ''), camTabs);
+      tb.textContent = label;
+      tb.onclick = () => {
+        this.camTab = id;
+        for (const [tid, btn] of Object.entries(tabBtns)) btn.classList.toggle('active', tid === id);
+        this.fillCameraOptions();
+      };
+      tabBtns[id] = tb;
+    }
     const camSel = document.createElement('select');
     camSel.title = t('camera');
-    for (const p of CAMERA_PRESETS) {
-      const opt = document.createElement('option');
-      opt.value = p.id;
-      opt.textContent = t(p.labelKey);
-      camSel.appendChild(opt);
-    }
-    camSel.value = this.store.get().camera;
-    camSel.onchange = () => {
-      this.store.update((s) => {
-        s.camera = camSel.value;
-      });
-      this.r3d.applyCamera(camSel.value, this.camScale());
-      this.render();
-    };
     camWrap.appendChild(camSel);
     this.els.camSel = camSel;
     this.els.camWrap = camWrap;
     this.els.b2d = b2d;
     this.els.b3d = b3d;
+    this.fillCameraOptions();
+    camSel.onchange = () => {
+      this.store.update((s) => {
+        s.camera = camSel.value;
+      });
+      this.applyCam();
+      this.render();
+    };
 
     // pitch options
     const pitch = this.el('div', 'group', header);
@@ -216,10 +260,12 @@ export class App {
     sportSel.value = this.store.get().pitch.sport ?? 'football';
     sportSel.onchange = () => {
       this.store.update((s) => {
-        s.pitch.sport = sportSel.value as typeof s.pitch.sport;
+        s.pitch.sport = sportSel.value as Sport;
+        if (!zonesForSport(s.pitch.sport).includes(s.pitch.zones)) s.pitch.zones = 'none';
       });
       this.r2d.fitToPitch(this.store.get());
-      this.r3d.applyCamera(this.store.get().camera, this.camScale());
+      this.buildUI();
+      this.applyCam();
       this.render();
     };
     const variant = this.select(pitch, t('variant'), [
@@ -235,13 +281,22 @@ export class App {
       this.r2d.fitToPitch(this.store.get());
       this.render();
     };
-    const zones = this.select(pitch, t('zones'), [
-      ['none', t('zonesNone')],
-      ['three', t('threeZones')],
-      ['four', t('fourZones')],
-      ['halfspaces', t('halfspaces')],
-      ['positional', t('positional')]
-    ]);
+    const zoneLabel: Record<PitchZones, string> = {
+      none: t('zonesNone'),
+      three: t('threeZones'),
+      four: t('fourZones'),
+      halfspaces: t('halfspaces'),
+      positional: t('positional'),
+      attack: t('zonesAttack'),
+      positions: t('zonesPositions'),
+      halves: t('zonesHalves'),
+      keys: t('zonesKeys')
+    };
+    const zones = this.select(
+      pitch,
+      t('zones'),
+      zonesForSport(this.sport()).map((z) => [z, zoneLabel[z]] as [string, string])
+    );
     zones.value = this.store.get().pitch.zones;
     zones.onchange = () => {
       this.store.update((s) => {
@@ -288,6 +343,7 @@ export class App {
     this.textBtn(actions, t('open'), () => this.openFile());
     this.textBtn(actions, t('exportJpeg'), () => this.exportImage());
     this.textBtn(actions, t('exportPdf'), () => this.exportDrillPdf());
+    this.textBtn(actions, t('logo'), () => this.openLogoModal());
     this.textBtn(actions, t('library'), () => this.openLibrary());
     this.textBtn(actions, t('sessionPlanner'), () => this.openSessionPlanner());
     this.textBtn(actions, t('clearAll'), () => {
@@ -553,16 +609,47 @@ export class App {
     }
 
     if (o.kind === 'player' && !many) {
-      const actionLab = this.el('label', 'field', body);
-      actionLab.append(t('action'));
-      const actSel = this.select(actionLab, t('action'), ACTIONS.map((a) => [a.id, t(a.labelKey)]));
-      actSel.value = o.action;
-      actSel.onchange = () => {
+      const act = parseAction(o.action, o.rotation);
+      const typeVal = act && ACTION_TYPES.some((x) => x.id === act.type) ? act.type : '';
+      const dirVal = act
+        ? ((Math.round(act.angle / (Math.PI / 4)) % ACTION_DIR_COUNT) + ACTION_DIR_COUNT) % ACTION_DIR_COUNT
+        : 0;
+      const lenVal = act ? Math.max(0, ACTION_LENS.findIndex((l) => Math.abs(l - act.len) < 0.01)) : 0;
+
+      const typeLab = this.el('label', 'field', body);
+      typeLab.append(t('action'));
+      const typeSel = this.select(typeLab, t('action'), [
+        ['', t('noAction')],
+        ...ACTION_TYPES.map((a) => [a.id, t(a.labelKey)] as [string, string])
+      ]);
+      typeSel.value = typeVal;
+      const dirLab = this.el('label', 'field', body);
+      dirLab.append(t('actDir'));
+      const dirSel = this.select(
+        dirLab,
+        t('actDir'),
+        Array.from({ length: ACTION_DIR_COUNT }, (_, i) => [String(i), t(`dir${i}`)] as [string, string])
+      );
+      dirSel.value = String(dirVal);
+      const lenLab = this.el('label', 'field', body);
+      lenLab.append(t('actLen'));
+      const lenSel = this.select(
+        lenLab,
+        t('actLen'),
+        ACTION_LENS.map((_, i) => [String(i), t(i === 0 ? 'lenShort' : i === 1 ? 'lenMedium' : 'lenLong')] as [string, string])
+      );
+      lenSel.value = String(Math.max(0, lenVal));
+
+      const applyAction = (): void => {
         this.store.update((st) => {
           const p = st.objects.find((x) => x.id === o.id);
-          if (p && p.kind === 'player') p.action = actSel.value;
+          if (!p || p.kind !== 'player') return;
+          p.action = typeSel.value ? makeActionId(typeSel.value, Number(dirSel.value), Number(lenSel.value)) : '';
         });
       };
+      typeSel.onchange = applyAction;
+      dirSel.onchange = applyAction;
+      lenSel.onchange = applyAction;
     }
 
     if (o.kind !== 'drawing' && !many) {
@@ -696,7 +783,7 @@ export class App {
       }
       const canvas = this.mode === '3d' ? this.canvas3d : this.canvas2d;
       const render = (s: AppState): void => this.render(s);
-      await exportWebM(canvas, state, render, Number(speed.value), loopCb.checked);
+      await exportWebM(canvas, state, render, Number(speed.value), loopCb.checked, 2, getLogo());
     });
   }
 
@@ -1043,14 +1130,48 @@ export class App {
   private async exportImage(): Promise<void> {
     this.render();
     const canvas = this.mode === '3d' ? this.canvas3d : this.canvas2d;
-    await exportJpeg(canvas, this.notes.name || 'libretactics');
+    await exportJpeg(canvas, this.notes.name || 'libretactics', true);
   }
 
   private async exportDrillPdf(): Promise<void> {
     this.render();
     const canvas = this.mode === '3d' ? this.canvas3d : this.canvas2d;
     const meta = { coach: '', team: '', date: new Date().toLocaleDateString(getLang() === 'it' ? 'it-IT' : 'en-GB') };
-    await exportPdf(canvas, this.notes, meta);
+    await exportPdf(canvas, this.notes, meta, true);
+  }
+
+  private openLogoModal(): void {
+    const modal = this.modal(t('logo'));
+    const hint = this.el('p', 'muted', modal.body);
+    hint.textContent = t('logoHint');
+    const preview = this.el('img', 'logo-preview', modal.body);
+    const cur = getLogo();
+    if (cur) preview.src = cur;
+    else preview.style.display = 'none';
+    const foot = this.el('div', 'btn-row', modal.body);
+    this.textBtn(foot, t('logoUpload'), () => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/png,image/jpeg,image/webp,image/svg+xml';
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result));
+          fr.onerror = () => reject(fr.error);
+          fr.readAsDataURL(file);
+        });
+        setLogo(dataUrl);
+        preview.src = dataUrl;
+        preview.style.display = '';
+      };
+      input.click();
+    });
+    this.textBtn(foot, t('logoRemove'), () => {
+      setLogo(null);
+      preview.style.display = 'none';
+    });
   }
 
   private openFile(): void {
@@ -1065,10 +1186,9 @@ export class App {
       if (ok) {
         this.selected.clear();
         this.buildPropsIntoPropsPanel();
-        const camSel = this.els.camSel as HTMLSelectElement;
-        camSel.value = this.store.get().camera;
+        this.fillCameraOptions();
         this.r2d.fitToPitch(this.store.get());
-        this.r3d.applyCamera(this.store.get().camera, this.camScale());
+        this.applyCam();
         this.render();
       }
     };

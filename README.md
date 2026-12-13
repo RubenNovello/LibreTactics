@@ -21,12 +21,14 @@ regulation geometry used by the in-app 2D editor, available as SVG in [`docs/pre
 
 - **Multi-sport** — football/soccer (105×68 m), **volleyball** (18×9 m with net and attack lines) and **basketball** (28×15 m with keys, three-point arcs and hoops), in both 2D and 3D
 - **2D and 3D editor** — draw on a 2D canvas or a full 3D pitch (Three.js), switch at any time
-- **8 camera angles** — top down, broadcast, behind goal, sideline, goalkeeper (left/right), close-up, corner (auto-scaled per sport)
-- **Pitch options** — full pitch / half / third, zone layouts (3 zones, 4 zones, half-spaces, positional play), grass styles, print-friendly white pitch, lines and goals on/off
-- **Players** — 4 teams with colors, names, direction and actions (run, dribble, pass, shot) in every direction
+- **51 camera angles per sport** — top down + a 36-view orbit (12 azimuths × 3 heights), 8 close-ups and a **goalkeeper tab** with 6 goal-area angles (net/hoop views for volleyball and basketball). Change the angle at any time: your players keep their positions
+- **Pitch options** — full pitch / half / third, grass styles, print-friendly white pitch, lines and goals on/off
+- **Pitch zones per sport** — football: 3 zones, 4 zones, half-spaces, positional play grid; volleyball: attack zones and the 6 numbered rotation positions; basketball: court halves and key/paint areas
+- **288 player actions** — 12 action types (run, sprint, dribble, pass, lob, shot, cross, cut, support, pressing, cover, block) × 8 directions × 3 lengths, rendered as tactical arrows in both 2D and 3D
 - **Equipment** — cones, balls, goals, mannequins, poles, benches
 - **Drawing tools** — straight / dashed / curved lines with arrows, rectangle and circle highlighters, text
-- **Animation** — keyframe-based: capture frames, play, loop and export as **WebM video**
+- **Unlimited animations** — keyframe-based: capture as many frames as you need, play, loop and export as **WebM video**
+- **Your logo on exports** — upload it once and it is embedded in every JPEG, PDF and video export
 - **Exports** — JPEG of the current view, **PDF** with training notes (objective, description, coaching points, progression), session planner PDF
 - **Library & files** — save/load drills as JSON files or to a local library (browser storage), autosave
 - **Undo/redo, copy/paste, lock, zoom/pan**, keyboard shortcuts
@@ -68,9 +70,8 @@ npm run preview
 
 ## Roadmap
 
-- [ ] Volleyball/basketball-specific actions and rotations
+- [ ] Sport-specific rotation systems (6-2 / 5-1 volleyball, 2-1-2 basketball)
 - [ ] Tablet/PWA support with touch gestures
-- [ ] More player actions (feints, pressing, coverage)
 - [ ] Freehand drawing smoothing
 - [ ] Session planner layouts (1/2/4 diagrams per page)
 - [ ] Video export as MP4 via ffmpeg.wasm
