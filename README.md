@@ -86,8 +86,11 @@ PRs are welcome! Please open an issue first to discuss bigger changes.
 LibreTactics is free software released under the permissive [MIT](./LICENSE) license — you can use,
 study, modify and share it for any purpose, including commercial projects.
 
-The only requirement is **attribution**: keep the copyright notice and cite the project, e.g.:
+The one requirement is **mandatory attribution**: keep the copyright notice and **cite the
+original project** in a reasonably visible way (about/credits of the app, documentation, source
+repository or published material), e.g.:
 
-> LibreTactics by Ruben Novello & contributors — [github.com/RubenNovello/LibreTactics](https://github.com/RubenNovello/LibreTactics) (MIT)
+> LibreTactics by Ruben Novello — [github.com/RubenNovello/LibreTactics](https://github.com/RubenNovello/LibreTactics) (MIT)
 
+This applies to any redistribution, modification or derivative work, in source or binary form.
 If you share screenshots, videos or diagrams made with the app, a visible credit is appreciated.
