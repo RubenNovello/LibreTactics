@@ -1,0 +1,22 @@
+{
+  "name": "libretactics",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Free, open-source football tactics board with 2D/3D views, animations and session planner",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "jspdf": "^2.5.2",
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
