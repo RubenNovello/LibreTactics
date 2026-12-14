@@ -114,24 +114,32 @@ export class Renderer3D {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0b2b1a');
-    this.scene.fog = new THREE.Fog('#0b2b1a', 120, 260);
+    this.scene.background = makeSkyTexture();
+    this.scene.fog = new THREE.Fog('#b7d0e4', 320, 900);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.5, 500);
 
-    const hemi = new THREE.HemisphereLight('#ffffff', '#1c4a2c', 1.1);
+    const hemi = new THREE.HemisphereLight('#dfeaff', '#39543a', 0.85);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight('#fff8e8', 1.6);
-    sun.position.set(60, 90, 40);
+    const sun = new THREE.DirectionalLight('#fff2dc', 2.4);
+    sun.position.set(60, 110, 35);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.03;
     sun.shadow.camera.left = -80;
     sun.shadow.camera.right = 80;
     sun.shadow.camera.top = 80;
     sun.shadow.camera.bottom = -80;
     this.scene.add(sun);
+    const fill = new THREE.DirectionalLight('#bcd2ff', 0.5);
+    fill.position.set(-50, 60, -40);
+    this.scene.add(fill);
 
     this.scene.add(this.pitchGroup);
   }
@@ -258,17 +266,15 @@ export class Renderer3D {
     }
   }
 
-  private circleSegments(cx: number, cz: number, r: number, mat: THREE.Material, a0: number, a1: number, lw = 0.14): void {
-    const segs = 48;
-    for (let i = 0; i < segs; i++) {
-      const t0 = a0 + ((a1 - a0) * i) / segs;
-      const t1 = a0 + ((a1 - a0) * (i + 1)) / segs;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(r * (t1 - t0) + 0.06, lw), mat);
-      m.rotation.x = -Math.PI / 2;
-      m.rotation.z = (t0 + t1) / 2;
-      m.position.set(cx + Math.cos((t0 + t1) / 2) * r, 0.02, cz + Math.sin((t0 + t1) / 2) * r);
-      this.pitchGroup.add(m);
-    }
+  private arcRing(cx: number, cz: number, r: number, a0: number, a1: number, mat: THREE.Material, lw = 0.14): void {
+    const span = a1 - a0;
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(r - lw / 2, r + lw / 2, Math.max(8, Math.ceil((span / (Math.PI * 2)) * 128)), 1, -a1, span),
+      mat
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(cx, 0.02, cz);
+    this.pitchGroup.add(ring);
   }
 
   private buildVolleyball(state: AppState): void {
@@ -327,7 +333,12 @@ export class Renderer3D {
       }
       const net = new THREE.Mesh(
         new THREE.PlaneGeometry(D.width, 1.0),
-        new THREE.MeshBasicMaterial({ color: '#e8e8e8', transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({
+          map: makeNetTexture(D.width / 0.12, 1.0 / 0.12),
+          transparent: true,
+          opacity: 0.7,
+          side: THREE.DoubleSide
+        })
       );
       net.rotation.y = Math.PI / 2;
       net.position.set(0, 1.75, 0);
@@ -338,6 +349,13 @@ export class Renderer3D {
       );
       tape.position.set(0, 2.3, 0);
       this.pitchGroup.add(tape);
+      const antMat = new THREE.MeshStandardMaterial({ color: '#e63946' });
+      for (const pz of [-halfW, halfW]) {
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.8, 8), antMat);
+        ant.position.set(0, 1.9, pz);
+        ant.castShadow = true;
+        this.pitchGroup.add(ant);
+      }
     }
   }
 
@@ -380,7 +398,7 @@ export class Renderer3D {
       addLine(x0 + len / 2, halfW, len + 0.16, 0.08);
       addLine(x0, 0, 0.08, D.width);
       addLine(0, 0, 0.08, D.width);
-      this.circleSegments(0, 0, 1.8, lineMat, 0, Math.PI * 2, 0.08);
+      this.arcRing(0, 0, 1.8, 0, Math.PI * 2, lineMat, 0.08);
 
       const keyW = 4.9;
       const keyD = 5.8;
@@ -392,7 +410,7 @@ export class Renderer3D {
           addLine(bx - (dir * keyD) / 2, (s * keyW) / 2, keyD, 0.08);
         }
         addLine(bx + inward * keyD, 0, 0.08, keyW);
-        this.circleSegments(bx + inward * keyD, 0, 1.8, lineMat, 0, Math.PI * 2, 0.08);
+        this.arcRing(bx + inward * keyD, 0, 1.8, 0, Math.PI * 2, lineMat, 0.08);
 
         const cx = bx + inward * 1.575;
         const relx = -dir * 0.675;
@@ -402,8 +420,8 @@ export class Renderer3D {
           addLine((bx + px) / 2, s * sy, Math.abs(bx - px), 0.08);
         }
         const a = Math.atan2(sy, Math.abs(relx));
-        if (dir < 0) this.circleSegments(cx, 0, threeR, lineMat, -a, a, 0.08);
-        else this.circleSegments(cx, 0, threeR, lineMat, Math.PI - a, Math.PI + a, 0.08);
+        if (dir < 0) this.arcRing(cx, 0, threeR, -a, a, lineMat, 0.08);
+        else this.arcRing(cx, 0, threeR, Math.PI - a, Math.PI + a, lineMat, 0.08);
       }
     }
 
@@ -489,24 +507,14 @@ export class Renderer3D {
       for (const ex of [-len / 2, len / 2]) addLine(x0 + len / 2 + ex, 0, lw, PITCH_WIDTH);
       if (state.pitch.variant === 'full') {
         addLine(0, 0, lw, PITCH_WIDTH);
-        // center circle (approximated by segments)
-        const segs = 64;
-        for (let i = 0; i < segs; i++) {
-          const a0 = (i / segs) * Math.PI * 2;
-          const a1 = ((i + 1) / segs) * Math.PI * 2;
-          const r = 9.15;
-          const m = new THREE.Mesh(new THREE.PlaneGeometry(r * (a1 - a0) + 0.06, lw), lineMat);
-          m.rotation.x = -Math.PI / 2;
-          m.rotation.z = (a0 + a1) / 2;
-          m.position.set(Math.cos((a0 + a1) / 2) * r, 0.02, Math.sin((a0 + a1) / 2) * r);
-          this.pitchGroup.add(m);
-        }
+        this.arcRing(0, 0, 9.15, 0, Math.PI * 2, lineMat, lw);
       }
-      // penalty boxes
+      // penalty boxes + penalty arcs + corner arcs
       const gaW = 40.32;
       const gaD = 16.5;
       const syW = 18.32;
       const syD = 5.5;
+      const arcPhi = Math.acos(5.5 / 9.15);
       for (const ex of state.pitch.variant === 'full' ? [-len / 2, len / 2] : [-len / 2]) {
         const s = ex > 0 ? -1 : 1;
         addLine(ex + (s * gaD) / 2, -gaW / 2, gaD, lw);
@@ -515,6 +523,17 @@ export class Renderer3D {
         addLine(ex + (s * syD) / 2, -syW / 2, syD, lw);
         addLine(ex + (s * syD) / 2, syW / 2, syD, lw);
         addLine(ex + s * syD, 0, lw, syW);
+        const c = s === 1 ? 0 : Math.PI;
+        this.arcRing(ex + s * 11, 0, 9.15, c - arcPhi, c + arcPhi, lineMat, lw);
+      }
+      for (const cx of [x0, x0 + len]) {
+        for (const cz of [-halfW, halfW]) {
+          const sx = cx > 0 ? -1 : 1;
+          const sz = cz > 0 ? -1 : 1;
+          const a0 = sx === 1 ? 0 : Math.PI;
+          const a1 = sz === 1 ? a0 + Math.PI / 2 : a0 - Math.PI / 2;
+          this.arcRing(cx, cz, 1, Math.min(a0, a1), Math.max(a0, a1), lineMat, lw);
+        }
       }
     }
 
@@ -572,25 +591,37 @@ export class Renderer3D {
   private buildObjectGroup(o: SceneObject): THREE.Group {
     const g = new THREE.Group();
     if (o.kind === 'player') {
-      const body = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.5, 1.5, 16),
-        new THREE.MeshStandardMaterial({ color: o.color })
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.62, 0.68, 0.14, 24),
+        new THREE.MeshStandardMaterial({ color: o.color, roughness: 0.5 })
       );
-      body.position.y = 0.95;
+      base.position.y = 0.07;
+      base.castShadow = true;
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.66, 0.045, 10, 32),
+        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.15;
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.32, 0.72, 6, 16),
+        new THREE.MeshStandardMaterial({ color: o.color, roughness: 0.55 })
+      );
+      body.position.y = 0.9;
       body.castShadow = true;
       const head = new THREE.Mesh(
-        new THREE.SphereGeometry(0.3, 16, 12),
-        new THREE.MeshStandardMaterial({ color: '#e8c39e' })
+        new THREE.SphereGeometry(0.23, 16, 12),
+        new THREE.MeshStandardMaterial({ color: '#e8c39e', roughness: 0.65 })
       );
-      head.position.y = 1.95;
+      head.position.y = 1.7;
       head.castShadow = true;
-      g.add(body, head);
+      g.add(base, ring, body, head);
       // direction indicator
       const notch = new THREE.Mesh(
-        new THREE.ConeGeometry(0.18, 0.5, 8),
-        new THREE.MeshStandardMaterial({ color: o.color })
+        new THREE.ConeGeometry(0.16, 0.42, 10),
+        new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 })
       );
-      notch.position.set(0, 0.25, -0.8);
+      notch.position.set(0, 0.08, -0.92);
       notch.rotation.x = Math.PI / 2;
       g.add(notch);
       if (o.action) {
@@ -764,7 +795,20 @@ export class Renderer3D {
       if (!a || !b) return false;
       return w.x >= Math.min(a.x, b.x) && w.x <= Math.max(a.x, b.x) && w.y >= Math.min(a.y, b.y) && w.y <= Math.max(a.y, b.y);
     }
-    return o.points.some((p) => near(p, 1.5));
+    const segDist = (a: Vec2, b: Vec2): number => {
+      const vx = b.x - a.x;
+      const vy = b.y - a.y;
+      const wx = w.x - a.x;
+      const wy = w.y - a.y;
+      const l2 = vx * vx + vy * vy;
+      const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, (wx * vx + wy * vy) / l2));
+      return Math.hypot(w.x - (a.x + t * vx), w.y - (a.y + t * vy));
+    };
+    let best = Infinity;
+    for (let i = 0; i < o.points.length - 1; i++) {
+      best = Math.min(best, segDist(o.points[i], o.points[i + 1]));
+    }
+    return best < 0.7 + o.lineWidth;
   }
 
   groundPoint(clientX: number, clientY: number): Vec2 | undefined {
@@ -785,6 +829,48 @@ export class Renderer3D {
 }
 
 // ------------------------------------------------------------------- helpers
+
+function makeSkyTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 512;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#2f6bb3');
+  grad.addColorStop(0.55, '#7fb0dd');
+  grad.addColorStop(0.8, '#c9dff0');
+  grad.addColorStop(1, '#e8f1f7');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 32, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeNetTexture(repeatX: number, repeatY: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 64, 64);
+  g.strokeStyle = 'rgba(255,255,255,0.95)';
+  g.lineWidth = 3;
+  for (let i = 0; i <= 64; i += 16) {
+    g.beginPath();
+    g.moveTo(i, 0);
+    g.lineTo(i, 64);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(0, i);
+    g.lineTo(64, i);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(Math.max(1, repeatX), Math.max(1, repeatY));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
 
 function makeActionArrow(o: PlayerObject): THREE.Group | undefined {
   const act = parseAction(o.action, o.rotation);
@@ -922,10 +1008,15 @@ function makeGoalMesh(atX: number, dir: number): THREE.Group {
   crossbar.position.set(atX, GOAL_HEIGHT, 0);
   crossbar.castShadow = true;
   g.add(crossbar);
-  // net (simple translucent box)
+  // net (translucent box with mesh texture)
   const net = new THREE.Mesh(
     new THREE.BoxGeometry(Math.abs(depth), GOAL_HEIGHT * 0.85, GOAL_WIDTH),
-    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.12, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({
+      map: makeNetTexture(Math.abs(depth) / 0.12, (GOAL_HEIGHT * 0.85) / 0.12),
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide
+    })
   );
   net.position.set(atX + depth / 2, (GOAL_HEIGHT * 0.85) / 2, 0);
   g.add(net);

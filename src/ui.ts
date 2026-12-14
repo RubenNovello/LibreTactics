@@ -75,6 +75,7 @@ export class App {
   notes: DrillNotes = { name: '', objective: '', description: '', coachingPoints: '', progression: '' };
   private camTab: 'general' | 'close' | 'gk' = 'general';
   private els: Record<string, HTMLElement> = {};
+  private toolBtns = new Map<string, HTMLButtonElement>();
 
   constructor(
     private canvas2d: HTMLCanvasElement,
@@ -426,8 +427,18 @@ export class App {
     return b;
   }
 
+  private activateTool(tool: Tool, eq?: EquipmentKind): void {
+    this.tool = tool;
+    if (eq) this.equipment = eq;
+    const activeKey = tool === 'equipment' ? `eq:${this.equipment}` : tool;
+    for (const [key, btn] of this.toolBtns) {
+      btn.classList.toggle('active', key === activeKey);
+    }
+  }
+
   private buildToolbar(toolbar: HTMLElement): void {
     toolbar.innerHTML = '';
+    this.toolBtns.clear();
     const title = this.el('div', 'panel-title', toolbar);
     title.textContent = t('properties');
 
@@ -446,11 +457,8 @@ export class App {
       const b = document.createElement('button');
       b.className = 'tool' + (tool === this.tool ? ' active' : '');
       b.innerHTML = `<span>${glyph}</span><small>${label}</small>`;
-      b.onclick = () => {
-        this.tool = tool;
-        toolbar.querySelectorAll('.tool').forEach((x) => x.classList.remove('active'));
-        b.classList.add('active');
-      };
+      b.onclick = () => this.activateTool(tool);
+      this.toolBtns.set(tool, b);
       grid.appendChild(b);
     }
 
@@ -467,12 +475,8 @@ export class App {
       const b = document.createElement('button');
       b.className = 'tool' + (this.tool === 'equipment' && this.equipment === eq ? ' active' : '');
       b.innerHTML = `<span>${glyph}</span><small>${label}</small>`;
-      b.onclick = () => {
-        this.tool = 'equipment';
-        this.equipment = eq;
-        eqGrid.querySelectorAll('.tool').forEach((x) => x.classList.remove('active'));
-        b.classList.add('active');
-      };
+      b.onclick = () => this.activateTool('equipment', eq);
+      this.toolBtns.set(`eq:${eq}`, b);
       eqGrid.appendChild(b);
     }
 
@@ -895,6 +899,7 @@ export class App {
         this.store.add(obj);
         this.selected = new Set([obj.id]);
         this.buildPropsIntoPropsPanel();
+        this.activateTool('select');
         return;
       }
 
@@ -909,6 +914,7 @@ export class App {
         this.store.add(obj);
         this.selected = new Set([obj.id]);
         this.buildPropsIntoPropsPanel();
+        this.activateTool('select');
         return;
       }
 
@@ -925,6 +931,7 @@ export class App {
           });
           this.store.add(obj);
         }
+        this.activateTool('select');
         return;
       }
 

@@ -22,6 +22,16 @@ const SIX_YARD_D = 5.5;
 const PEN_SPOT = 11;
 const CIRCLE_R = 9.15;
 
+function segDist(p: Vec2, a: Vec2, b: Vec2): number {
+  const vx = b.x - a.x;
+  const vy = b.y - a.y;
+  const wx = p.x - a.x;
+  const wy = p.y - a.y;
+  const l2 = vx * vx + vy * vy;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, (wx * vx + wy * vy) / l2));
+  return Math.hypot(p.x - (a.x + t * vx), p.y - (a.y + t * vy));
+}
+
 export class Renderer2D {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -889,7 +899,11 @@ export class Renderer2D {
         if (!a || !b) return false;
         return w.x >= Math.min(a.x, b.x) - 0.3 && w.x <= Math.max(a.x, b.x) + 0.3 && w.y >= Math.min(a.y, b.y) - 0.3 && w.y <= Math.max(a.y, b.y) + 0.3;
       }
-      return o.points.some((p) => d(p) < 0.8 + o.lineWidth / 2);
+      let best = Infinity;
+      for (let i = 0; i < o.points.length - 1; i++) {
+        best = Math.min(best, segDist(w, o.points[i], o.points[i + 1]));
+      }
+      return best < 0.5 + o.lineWidth / 2;
     }
     return false;
   }
